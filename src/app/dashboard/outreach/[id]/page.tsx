@@ -549,6 +549,31 @@ export default function CampaignWorkspacePage({
     }
   }
 
+  // Bulk Delete Leads
+  async function handleDeleteLeads() {
+    const ids = selectedIds;
+    if (ids.length === 0) return;
+    if (!confirm(`Delete ${ids.length} lead${ids.length > 1 ? 's' : ''}? This cannot be undone.`)) return;
+
+    setActionLoading('delete');
+    try {
+      const res = await fetch(`/api/outreach/campaigns/${campaignId}/leads`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leadIds: ids }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to delete leads');
+      toast.success(`Deleted ${ids.length} lead${ids.length > 1 ? 's' : ''}.`);
+      clearSelection();
+      await fetchCampaign();
+    } catch (err: any) {
+      toast.error(`Delete error: ${err.message}`);
+    } finally {
+      setActionLoading('');
+    }
+  }
+
   // 3. Step 3: Verify Deliverability
   async function handleVerifyEmails(targetLeadIds?: string[]) {
     const ids = targetLeadIds || (selectedIds.length > 0 ? selectedIds : undefined);
@@ -1839,6 +1864,14 @@ export default function CampaignWorkspacePage({
             >
               <span>📥</span>
               <span>Push to CRM ({selectedIds.length})</span>
+            </button>
+            <button
+              onClick={handleDeleteLeads}
+              disabled={Boolean(actionLoading)}
+              className="px-3 py-1.5 bg-red-600/20 hover:bg-red-600/30 text-red-300 hover:text-red-200 text-xs font-semibold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer border border-red-500/30 disabled:opacity-50"
+            >
+              <span>🗑️</span>
+              <span>Delete ({selectedIds.length})</span>
             </button>
             <button
               onClick={clearSelection}

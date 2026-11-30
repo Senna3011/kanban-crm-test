@@ -64,3 +64,28 @@ export async function PATCH(
     return NextResponse.json({ error: error.message || 'Failed to update lead' }, { status: 500 });
   }
 }
+
+export async function DELETE(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> | { id: string } }
+) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const resolvedParams = await params;
+  const leadId = resolvedParams.id;
+  const tenantId = (session.user as any).tenantId;
+
+  const lead = await prisma.outreachLead.findFirst({
+    where: { id: leadId, campaign: { tenantId } },
+    select: { id: true },
+  });
+  if (!lead) {
+    return NextResponse.json({ error: 'Lead not found or unauthorized' }, { status: 404 });
+  }
+
+  await prisma.outreachLead.delete({ where: { id: leadId } });
+  return NextResponse.json({ success: true });
+}

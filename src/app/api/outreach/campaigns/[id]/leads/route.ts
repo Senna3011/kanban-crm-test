@@ -96,3 +96,42 @@ export async function POST(
     return NextResponse.json({ error: error.message || 'Failed to create lead' }, { status: 500 });
   }
 }
+
+export async function DELETE(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> | { id: string } }
+) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const resolvedParams = await params;
+  const campaignId = resolvedParams.id;
+  const tenantId = (session.user as any).tenantId;
+
+  const campaign = await prisma.outreachCampaign.findFirst({
+    where: { id: campaignId, tenantId },
+    select: { id: true },
+  });
+  if (!campaign) {
+    return NextResponse.json({ error: 'Campaign not found' }, { status: 404 });
+  }
+
+  try {
+    const body = await req.json().catch(() => ({}));
+    const leadIds: string[] = Array.isArray(body.leadIds) ? body.leadIds.filter((x: any) => typeof x === 'string') : [];
+    if (leadIds.length === 0) {
+      return NextResponse.json({ error: 'No leads selected' }, { status: 400 });
+    }
+
+    const result = await prisma.outreachLead.deleteMany({
+      where: { id: { in: leadIds }, campaignId: campaign.id },
+    });
+
+    return NextResponse.json({ success: true, count: result.count });
+  } catch (error: any) {
+    console.error('[API OUTREACH LEAD DELETE] Error:', error);
+    return NextResponse.json({ error: error.message || 'Failed to delete leads' }, { status: 500 });
+  }
+}
