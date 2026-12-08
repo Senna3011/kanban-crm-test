@@ -288,6 +288,7 @@ export default function BoardLeadsReviewDrawer({
   if (!isOpen) return null;
 
   return (
+    <>
     <div className="fixed inset-0 z-50 overflow-hidden flex justify-end animate-in fade-in duration-200">
       {/* Backdrop */}
       <div
@@ -689,43 +690,52 @@ export default function BoardLeadsReviewDrawer({
             </div>
           </div>
 
-      {/* Quick Draft Preview Modal */}
-      {previewDraft && (
-        <div className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#161A1D] rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-200 dark:border-[#2C333A] space-y-3 animate-in fade-in">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#2C333A] pb-2.5">
-              <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Draft Pitch Preview</h4>
-                <p className="text-sm font-bold text-slate-900 dark:text-white">{previewDraft.leadName}</p>
-              </div>
-              <button
-                onClick={() => setPreviewDraft(null)}
-                className="text-slate-400 hover:text-slate-600 text-sm"
-              >
-                ✕
-              </button>
-            </div>
+    </div>
+
+    {/* Quick Draft Preview Modal */}
+    {previewDraft && (
+      <div
+        className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 cursor-pointer"
+        onClick={() => setPreviewDraft(null)}
+      >
+        <div
+          className="bg-white dark:bg-[#161A1D] rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-200 dark:border-[#2C333A] space-y-3 animate-in fade-in"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#2C333A] pb-2.5">
             <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase">Subject</label>
-              <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{previewDraft.subject}</p>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">Draft Pitch Preview</h4>
+              <p className="text-sm font-bold text-slate-900 dark:text-white">{previewDraft.leadName}</p>
             </div>
-            <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase">Body</label>
-              <div className="mt-1 p-3 bg-slate-50 dark:bg-[#1c2227] border border-slate-200 dark:border-[#2C333A] rounded-xl text-xs text-slate-700 dark:text-slate-300 font-mono whitespace-pre-wrap max-h-60 overflow-y-auto leading-relaxed">
-                {previewDraft.body}
-              </div>
-            </div>
-            <div className="pt-2 text-right">
-              <button
-                onClick={() => setPreviewDraft(null)}
-                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg transition-colors"
-              >
-                Close Preview
-              </button>
+            <button
+              onClick={() => setPreviewDraft(null)}
+              className="text-slate-400 hover:text-slate-600 text-sm"
+            >
+              ✕
+            </button>
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-slate-400 uppercase">Subject</label>
+            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{previewDraft.subject}</p>
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-slate-400 uppercase">Body</label>
+            <div className="mt-1 p-3 bg-slate-50 dark:bg-[#1c2227] border border-slate-200 dark:border-[#2C333A] rounded-xl text-xs text-slate-700 dark:text-slate-300 font-mono whitespace-pre-wrap max-h-60 overflow-y-auto leading-relaxed">
+              {previewDraft.body}
             </div>
           </div>
+          <div className="pt-2 text-right">
+            <button
+              onClick={() => setPreviewDraft(null)}
+              className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg transition-colors"
+            >
+              Close Preview
+            </button>
+          </div>
         </div>
-      )}
-    </div>
+      </div>
+    )}
+
+    </>
   );
 }

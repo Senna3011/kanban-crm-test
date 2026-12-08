@@ -817,7 +817,7 @@ export default function CardDetailPanel({ card, onClose }: Props) {
   const avatarGradient = getAvatarColor(card.fromEmail || senderName);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-2 sm:pt-6 p-2 sm:p-4">
+    <div className="fixed inset-0 z-[60] flex items-start justify-center pt-2 sm:pt-6 p-2 sm:p-4">
       {/* Backdrop */}
       <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity" onClick={onClose} />
 

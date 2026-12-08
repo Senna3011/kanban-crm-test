@@ -95,9 +95,9 @@ export async function DELETE(
         data: { boardId: null },
       });
 
-      // 7. Finally delete the board
-      await tx.board.delete({
-        where: { id },
+      // 7. Finally delete the board (scoped to tenant for safety)
+      await tx.board.deleteMany({
+        where: { id, tenantId },
       });
     });
 
