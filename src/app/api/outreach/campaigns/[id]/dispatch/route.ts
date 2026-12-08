@@ -14,6 +14,11 @@ export async function POST(
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
+  const role = (session.user as any).role;
+  if (role !== 'admin') {
+    return NextResponse.json({ error: 'Forbidden: Admin access required to dispatch campaigns.' }, { status: 403 });
+  }
+
   const resolvedParams = await params;
   const campaignId = resolvedParams.id;
   const tenantId = (session.user as any).tenantId;

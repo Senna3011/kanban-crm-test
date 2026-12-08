@@ -70,6 +70,11 @@ export async function DELETE(req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
+  const role = (session.user as any).role;
+  if (role !== 'admin') {
+    return NextResponse.json({ error: 'Forbidden: Admin access required to delete leads.' }, { status: 403 });
+  }
+
   const tenantId = (session.user as any).tenantId;
   const body = await req.json().catch(() => ({}));
   const cardIds: string[] = body.cardIds || [];
