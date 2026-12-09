@@ -725,7 +725,7 @@ export async function processEmailPoll(data: { tenantId: string; emailConfigId: 
         });
       }
 
-      const systemExclude = new Set(['trash', 'junk', 'spam', 'drafts', 'sent', 'sent messages', 'outbox', 'templates', 'deleted']);
+       const systemExclude = new Set(['trash', 'junk', 'spam', 'drafts', 'sent', 'sent messages', 'outbox', 'templates', 'deleted', 'archive', 'all mail', 'starred', 'important', 'bin']);
       const matchedFolders = new Set<string>(['INBOX']);
 
       for (const candidate of candidateFolders) {
