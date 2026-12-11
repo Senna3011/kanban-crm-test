@@ -768,29 +768,6 @@ export default function KanbanBoard() {
   }, []);
 
   // Calculate statistics (filtered by active sub-board if set)
-  const stats = useMemo(() => {
-    let total = 0;
-    let unread = 0;
-    let replied = 0;
-    let overdue = 0;
-    const now = new Date();
-
-    columns.forEach((col) => {
-      col.cards.forEach((card) => {
-        if (activeSubBoard !== 'all') {
-          if (!cardMatchesSubBoard(card, activeSubBoard)) return;
-        }
-
-        total++;
-        if (card.status === 'unread') unread++;
-        if (card.highlighted) replied++;
-        if (card.nextFollowUpAt && new Date(card.nextFollowUpAt) < now) overdue++;
-      });
-    });
-
-    return { total, unread, replied, overdue };
-  }, [columns, activeSubBoard, cardMatchesSubBoard]);
-
   // Client-side search and filtering
   const filteredColumns = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
@@ -823,6 +800,25 @@ export default function KanbanBoard() {
       return { ...col, cards };
     });
   }, [columns, searchQuery, filterMode, activeSubBoard]);
+
+  const stats = useMemo(() => {
+    let total = 0;
+    let unread = 0;
+    let replied = 0;
+    let overdue = 0;
+    const now = new Date();
+
+    filteredColumns.forEach((col) => {
+      col.cards.forEach((card) => {
+        total++;
+        if (card.status === 'unread') unread++;
+        if (card.highlighted) replied++;
+        if (card.nextFollowUpAt && new Date(card.nextFollowUpAt) < now) overdue++;
+      });
+    });
+
+    return { total, unread, replied, overdue };
+  }, [filteredColumns]);
 
   const totalFilteredCards = useMemo(() => {
     return filteredColumns.reduce((acc, col) => acc + col.cards.length, 0);
