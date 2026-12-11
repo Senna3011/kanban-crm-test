@@ -255,6 +255,14 @@ async function pollFolder(
   console.log(`[IMAP Poller] Found ${messages.length} messages in ${folder}`);
   let created = 0;
 
+  // Collect server message IDs for reconciliation (mark orphaned local cards as deleted)
+  const serverMessageIds = new Set<string>();
+  for (const m of messages) {
+    if (m.messageId) serverMessageIds.add(m.messageId);
+    const zId = (m as any).zohoMessageId;
+    if (zId) serverMessageIds.add(String(zId));
+  }
+
   for (const msg of messages) {
     try {
       const existingCard =
@@ -592,6 +600,37 @@ async function pollFolder(
       console.error(`[IMAP Poller] Failed message ${msg.messageId}: ${error?.message}`);
     }
   }
+  // Reconcile: mark local cards as deleted if their message is no longer in the server folder (within the polled window)
+  try {
+    const cutoff = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000);
+    const localCards = await prisma.card.findMany({
+      where: {
+        tenantId,
+        emailConfigId,
+        imapFolder: folder,
+        channel: 'email',
+        status: { not: 'deleted' },
+        lastActivityAt: { gte: cutoff },
+      },
+      select: { id: true, messageId: true, metadata: true },
+    });
+    let orphaned = 0;
+    for (const card of localCards) {
+      const msgId = card.messageId;
+      const zId = (card.metadata as any)?.zohoMessageId;
+      const stillExists = (msgId && serverMessageIds.has(msgId)) || (zId && serverMessageIds.has(String(zId)));
+      if (!stillExists) {
+        await prisma.card.update({ where: { id: card.id }, data: { status: 'deleted' } });
+        orphaned++;
+      }
+    }
+    if (orphaned > 0) {
+      console.log(`[IMAP Poller] Reconciled ${orphaned} orphaned card(s) in ${folder}`);
+    }
+  } catch (reconErr: any) {
+    console.warn(`[IMAP Poller] Reconciliation error in ${folder}: ${reconErr?.message}`);
+  }
+
   return created;
 }
 
