@@ -267,13 +267,7 @@ export default function KanbanBoard() {
     fetchColumns();
   }, [fetchColumns]);
 
-  // Fetch total unread count across all boards
-  useEffect(() => {
-    fetch('/api/cards?status=unread')
-      .then((r) => r.json())
-      .then((cards: any[]) => setTotalUnread(cards.length))
-      .catch(() => {});
-  }, []);
+  // (removed tenant-wide unread fetch; badge now uses board-level stats.unread)
 
   // Check AI status
   useEffect(() => {
