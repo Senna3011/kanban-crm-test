@@ -4,7 +4,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/server/auth';
 import prisma from '@/lib/prisma';
 import { decrypt } from '@/lib/encryption';
-import { getValidZohoAccessToken, zohoSendEmail } from '@/lib/zoho-oauth';
+import { getValidZohoAccessToken, zohoSendEmail, fetchZohoUserInfo } from '@/lib/zoho-oauth';
 import { createTransport } from 'nodemailer';
 
 function sanitizeErrorMessage(err: any): string {
@@ -167,14 +167,24 @@ export async function sendDraft(
     const fromHeader = `"${senderDisplayName}" <${sendFrom}>`;
 
     try {
-      if (!isOutreachAccount && emailConfig.authType === 'oauth2' && emailConfig.zohoAccountId) {
+      if (!isOutreachAccount && emailConfig.authType === 'oauth2' && !emailConfig.smtpPass) {
         const accessToken = await getValidZohoAccessToken(emailConfig.id);
-        const res = await zohoSendEmail(accessToken, emailConfig.zohoAccountId, {
+        let accountId = emailConfig.zohoAccountId;
+        if (!accountId) {
+          const info = await fetchZohoUserInfo(accessToken);
+          accountId = info.accountId || (info.accounts && info.accounts[0]?.accountId) || null;
+          if (accountId) {
+            await prisma.emailConfig.update({ where: { id: emailConfig.id }, data: { zohoAccountId: accountId } });
+          }
+        }
+        if (!accountId) throw new Error('Zoho account id not found');
+        const res = await zohoSendEmail(accessToken, accountId, {
           fromAddress: sendFrom,
           toAddress: draft.card.fromEmail,
           subject: draft.subject || '',
           content: draft.body,
           inReplyTo: draft.card.messageId || undefined,
+          references: draft.card.messageId || undefined,
         });
         if (!res.success) throw new Error(res.error || 'Zoho REST send failed');
       } else {

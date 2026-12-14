@@ -4,7 +4,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/server/auth';
 import prisma from '@/lib/prisma';
 import { decrypt } from '@/lib/encryption';
-import { getValidZohoAccessToken, zohoSendEmail } from '@/lib/zoho-oauth';
+import { getValidZohoAccessToken, zohoSendEmail, fetchZohoUserInfo } from '@/lib/zoho-oauth';
 import { createTransport } from 'nodemailer';
 import { broadcastAppEvent } from '@/lib/events';
 
@@ -189,9 +189,18 @@ export async function composeAndSendEmail(data: {
 
     let info: any;
     try {
-      if (emailConfig?.authType === 'oauth2' && !emailConfig.smtpPass && emailConfig.zohoAccountId) {
+      if (emailConfig?.authType === 'oauth2' && !emailConfig.smtpPass) {
         const accessToken = await getValidZohoAccessToken(emailConfig.id);
-        const res = await zohoSendEmail(accessToken, emailConfig.zohoAccountId, {
+        let accountId = emailConfig.zohoAccountId;
+        if (!accountId) {
+          const info = await fetchZohoUserInfo(accessToken);
+          accountId = info.accountId || (info.accounts && info.accounts[0]?.accountId) || null;
+          if (accountId) {
+            await prisma.emailConfig.update({ where: { id: emailConfig.id }, data: { zohoAccountId: accountId } });
+          }
+        }
+        if (!accountId) throw new Error('Zoho account id not found');
+        const res = await zohoSendEmail(accessToken, accountId, {
           fromAddress: sendFrom,
           toAddress: toEmail,
           subject,

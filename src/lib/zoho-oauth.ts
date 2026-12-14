@@ -571,7 +571,7 @@ export async function zohoUpdateMessages(
 export async function zohoSendEmail(
   accessToken: string,
   accountId: string,
-  params: { fromAddress: string; toAddress: string | string[]; subject: string; content: string; inReplyTo?: string; isHtml?: boolean }
+  params: { fromAddress: string; toAddress: string | string[]; subject: string; content: string; inReplyTo?: string; references?: string; isHtml?: boolean }
 ): Promise<{ success: boolean; messageId?: string; error?: string }> {
   if (!accountId) return { success: false, error: 'Missing Zoho account id' };
   const { mailApiUrl } = getZohoOAuthConfig();
@@ -585,6 +585,7 @@ export async function zohoSendEmail(
     mailFormat: params.isHtml ? 'html' : 'plaintext',
   };
   if (params.inReplyTo) body.inReplyTo = params.inReplyTo;
+  if (params.references) body.references = params.references;
   try {
     const res = await fetch(`${baseUrl}/api/accounts/${accountId}/messages`, {
       method: 'POST',
