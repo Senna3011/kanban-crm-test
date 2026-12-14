@@ -566,3 +566,41 @@ export async function zohoUpdateMessages(
   return res.ok;
 }
 
+
+
+export async function zohoSendEmail(
+  accessToken: string,
+  accountId: string,
+  params: { fromAddress: string; toAddress: string | string[]; subject: string; content: string; inReplyTo?: string; isHtml?: boolean }
+): Promise<{ success: boolean; messageId?: string; error?: string }> {
+  if (!accountId) return { success: false, error: 'Missing Zoho account id' };
+  const { mailApiUrl } = getZohoOAuthConfig();
+  const baseUrl = mailApiUrl.replace(/\/$/, '');
+  const to = Array.isArray(params.toAddress) ? params.toAddress.join(',') : params.toAddress;
+  const body: any = {
+    fromAddress: params.fromAddress,
+    toAddress: to,
+    subject: params.subject,
+    content: params.content,
+    mailFormat: params.isHtml ? 'html' : 'plaintext',
+  };
+  if (params.inReplyTo) body.inReplyTo = params.inReplyTo;
+  try {
+    const res = await fetch(`${baseUrl}/api/accounts/${accountId}/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Zoho-oauthtoken ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { success: false, error: data?.data?.errorMessage || data?.message || `HTTP ${res.status}` };
+    }
+    return { success: true, messageId: data?.data?.messageId || data?.messageId };
+  } catch (e: any) {
+    return { success: false, error: e?.message || 'Network error' };
+  }
+}
+

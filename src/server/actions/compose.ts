@@ -4,7 +4,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/server/auth';
 import prisma from '@/lib/prisma';
 import { decrypt } from '@/lib/encryption';
-import { getValidZohoAccessToken } from '@/lib/zoho-oauth';
+import { getValidZohoAccessToken, zohoSendEmail } from '@/lib/zoho-oauth';
 import { createTransport } from 'nodemailer';
 import { broadcastAppEvent } from '@/lib/events';
 
@@ -187,16 +187,28 @@ export async function composeAndSendEmail(data: {
 
     const fromHeader = `"${senderDisplayName}" <${sendFrom}>`;
 
-    let info;
+    let info: any;
     try {
-      info = await transporter!.sendMail({
-        from: fromHeader,
-        to: toEmail,
-        subject,
-        text: body,
-      });
+      if (emailConfig?.authType === 'oauth2' && !emailConfig.smtpPass && emailConfig.zohoAccountId) {
+        const accessToken = await getValidZohoAccessToken(emailConfig.id);
+        const res = await zohoSendEmail(accessToken, emailConfig.zohoAccountId, {
+          fromAddress: sendFrom,
+          toAddress: toEmail,
+          subject,
+          content: body,
+        });
+        if (!res.success) throw new Error(res.error || 'Zoho REST send failed');
+        info = { messageId: res.messageId };
+      } else {
+        info = await transporter!.sendMail({
+          from: fromHeader,
+          to: toEmail,
+          subject,
+          text: body,
+        });
+      }
     } catch (smtpErr: any) {
-      console.error('[composeAndSendEmail] SMTP error:', smtpErr);
+      console.error('[composeAndSendEmail] SMTP/REST error:', smtpErr);
       const host = emailConfig?.smtpHost || outreachAccount?.smtpHost || 'SMTP';
       return {
         success: false,
