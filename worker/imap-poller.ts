@@ -307,29 +307,12 @@ async function pollFolder(
         continue;
       }
 
-      // Skip outbound emails if sender is the configured mailbox user or any active internal sender/alias
+      // Skip outbound emails only if sender is the configured mailbox itself (not any internal alias/team sender)
       const senderEmail = msg.fromEmail?.toLowerCase().trim() || '';
       const configUser = imapConfig.user?.toLowerCase().trim() || '';
       if (configUser && senderEmail === configUser) {
         console.log(`[IMAP Poller] Skipping outbound email: ${msg.subject} (from ${msg.fromEmail})`);
         continue;
-      }
-      if (senderEmail) {
-        const isInternalSender = await prisma.emailConfig.findFirst({
-          where: {
-            tenantId,
-            isActive: true,
-            OR: [
-              { imapUser: { equals: senderEmail, mode: 'insensitive' } },
-              { smtpUser: { equals: senderEmail, mode: 'insensitive' } },
-            ],
-          },
-          select: { id: true },
-        });
-        if (isInternalSender) {
-          console.log(`[IMAP Poller] Skipping internal/outbound message: ${msg.subject} (from ${senderEmail})`);
-          continue;
-        }
       }
 
       // Check if candidate recipient is an inactive/disabled mailbox of this tenant
@@ -765,19 +748,22 @@ export async function processEmailPoll(data: { tenantId: string; emailConfigId: 
       }
 
        const systemExclude = new Set(['trash', 'junk', 'spam', 'drafts', 'sent', 'sent messages', 'outbox', 'templates', 'deleted', 'archive', 'all mail', 'starred', 'important', 'bin']);
-      const matchedFolders = new Set<string>(['INBOX']);
+       const matchedFolders = new Map<string, string>(); // lowercase -> original
+       matchedFolders.set('inbox', 'INBOX');
 
-      for (const candidate of candidateFolders) {
-        const cLower = candidate.toLowerCase();
-        for (const av of available) {
-          const avLower = av.toLowerCase();
-          if (systemExclude.has(avLower)) continue;
-          if (avLower === cLower || avLower.includes(cLower) || cLower.includes(avLower)) {
-            matchedFolders.add(av);
-          }
-        }
-      }
-      folders = Array.from(matchedFolders);
+       for (const candidate of candidateFolders) {
+         const cLower = candidate.toLowerCase();
+         for (const av of available) {
+           const avLower = av.toLowerCase();
+           if (systemExclude.has(avLower)) continue;
+           if (avLower === cLower || avLower.includes(cLower) || cLower.includes(avLower)) {
+             if (!matchedFolders.has(avLower)) {
+               matchedFolders.set(avLower, av);
+             }
+           }
+         }
+       }
+       folders = Array.from(matchedFolders.values());
     } catch {
       folders = ['INBOX'];
     }
