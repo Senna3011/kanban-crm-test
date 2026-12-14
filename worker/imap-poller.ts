@@ -439,7 +439,7 @@ async function pollFolder(
       // Skip reply emails — if this is a reply to an existing thread, don't create new card
       // The reply will be picked up by reply detection (highlighted) on the original card
       if (msg.inReplyTo) {
-        const parentCard = await prisma.card.findFirst({ where: { messageId: msg.inReplyTo, tenantId } });
+        const parentCard = await prisma.card.findFirst({ where: { messageId: msg.inReplyTo, tenantId, emailConfigId } });
         if (parentCard) {
           // Check if this reply message has already been processed to prevent infinite duplicate activity logs
           const alreadyLogged = msg.messageId

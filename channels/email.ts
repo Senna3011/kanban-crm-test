@@ -161,7 +161,7 @@ async function pollZohoRestInbox(
   const summaries: any[] = [];
   const cutoffMs = Date.now() - 180 * 24 * 60 * 60 * 1000;
 
-  for (let start = 1; start <= 201; start += 200) {
+  for (let start = 1; start <= 2001; start += 200) {
     const batch = await zohoFetchMessages(accessToken, accountId, {
       folderId: folderId || undefined,
       start,
@@ -172,7 +172,7 @@ async function pollZohoRestInbox(
     summaries.push(...batch);
 
     const lastTime = Number(batch[batch.length - 1]?.receivedTime || batch[batch.length - 1]?.sentDateInGMT || 0);
-    if (batch.length < 200 || (lastTime > 0 && lastTime < cutoffMs && summaries.length >= 200)) {
+    if (batch.length < 200 || (lastTime > 0 && lastTime < cutoffMs)) {
       break;
     }
   }
