@@ -73,11 +73,14 @@ function HealthDot({ state, error, label, mode }: { state?: 'ok' | 'fail' | 'che
       </span>
     );
   }
+  const imapHint = error && /enable IMAP/i.test(error)
+    ? ' — Enable IMAP in Zoho Mail: Settings → Mail Accounts → IMAP Access → Enable'
+    : '';
   return (
     <span className="inline-flex items-center gap-1 text-rose-600 font-semibold" title={error || `${label} connection failed`}>
       <span>✗</span>
       {label} failed
-      {error ? <span className="text-rose-400 font-normal"> — {error}</span> : null}
+      {error ? <span className="text-rose-400 font-normal"> — {error}{imapHint}</span> : null}
     </span>
   );
 }
