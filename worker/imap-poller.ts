@@ -644,7 +644,6 @@ async function syncZohoReadStatus(
         folderId,
         start,
         limit: 200,
-        includesent: true,
       });
       if (batch.length === 0) break;
       allMessages.push(...batch);
@@ -667,11 +666,11 @@ async function syncZohoReadStatus(
       });
     }
 
-    // Ambil semua card yang memiliki zohoMessageId dari account ini
+    // Ambil semua card untuk tenant ini (tidak difilter emailConfigId, karena
+    // kartu dari shared mailbox mungkin memiliki emailConfigId yang berbeda)
     const cards = await prisma.card.findMany({
       where: {
         tenantId,
-        emailConfigId,
         channel: 'email',
         status: { not: 'deleted' },
       },
