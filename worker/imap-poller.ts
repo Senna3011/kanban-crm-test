@@ -1,6 +1,6 @@
 import prisma from '../src/lib/prisma';
 import { decrypt } from '../src/lib/encryption';
-import { getValidZohoAccessToken, fetchZohoSharedMailboxes } from '../src/lib/zoho-oauth';
+import { getValidZohoAccessToken, fetchZohoSharedMailboxes, zohoResolveFolderId, zohoFetchMessages } from '../src/lib/zoho-oauth';
 import { EmailAdapter, normalizeMessageFingerprint } from '../channels/email';
 import { aiProcessQueue } from '../queue';
 import { convertOutreachLeadToKanbanCard } from '../src/lib/outreach-dispatcher';
@@ -617,6 +617,105 @@ async function pollFolder(
   return created;
 }
 
+/**
+ * Sinkronisasi status baca/belum baca (isRead/unread) untuk kartu existing
+ * berdasarkan status terbaru dari Zoho Mail API.
+ * status === "0" berarti unread, status === "1" berarti read.
+ */
+async function syncZohoReadStatus(
+  accessToken: string,
+  accountId: string,
+  tenantId: string,
+  emailConfigId: string
+): Promise<number> {
+  let updated = 0;
+
+  try {
+    const { folderId } = await zohoResolveFolderId(accessToken, accountId, 'INBOX');
+    if (!folderId) {
+      console.log(`[Zoho Status Sync] Tidak dapat resolve folderId INBOX untuk accountId ${accountId}, melewati.`);
+      return 0;
+    }
+
+    // Ambil semua message summary dari INBOX (pagination hingga 2000)
+    let allMessages: any[] = [];
+    for (let start = 1; start <= 2001; start += 200) {
+      const batch = await zohoFetchMessages(accessToken, accountId, {
+        folderId,
+        start,
+        limit: 200,
+        includesent: true,
+      });
+      if (batch.length === 0) break;
+      allMessages.push(...batch);
+      if (batch.length < 200) break;
+    }
+
+    if (allMessages.length === 0) {
+      console.log(`[Zoho Status Sync] Tidak ada message ditemukan di INBOX accountId ${accountId}`);
+      return 0;
+    }
+
+    // Bangun map zohoMessageId -> { isRead, isReplied }
+    const statusMap = new Map<string, { isRead: boolean; isReplied: boolean }>();
+    for (const m of allMessages) {
+      const zohoMsgId = String(m.messageId || '');
+      if (!zohoMsgId) continue;
+      statusMap.set(zohoMsgId, {
+        isRead: String(m.status) === '1',
+        isReplied: String(m.status2) === '1',
+      });
+    }
+
+    // Ambil semua card yang memiliki zohoMessageId dari account ini
+    const cards = await prisma.card.findMany({
+      where: {
+        tenantId,
+        emailConfigId,
+        channel: 'email',
+        status: { not: 'deleted' },
+      },
+      select: { id: true, status: true, highlighted: true, metadata: true, messageId: true },
+    });
+
+    let matched = 0;
+    for (const card of cards) {
+      const meta = (card.metadata as Record<string, any>) || {};
+      const zohoMsgId = meta.zohoMessageId ? String(meta.zohoMessageId) : undefined;
+      const messageId = card.messageId ? String(card.messageId) : undefined;
+
+      const status = zohoMsgId ? statusMap.get(zohoMsgId) : undefined;
+      if (!status) continue;
+
+      matched++;
+
+      const updateData: any = {};
+
+      // Sync read/unread: status === "0" = unread, "1" = read
+      const newStatus = status.isRead ? 'read' : 'unread';
+      if (card.status !== newStatus) {
+        updateData.status = newStatus;
+      }
+
+      // Sync replied/highlighted
+      if (status.isReplied && !card.highlighted) {
+        updateData.highlighted = true;
+      }
+
+      if (Object.keys(updateData).length > 0) {
+        await prisma.card.update({ where: { id: card.id }, data: updateData });
+        updated++;
+      }
+    }
+
+    console.log(`[Zoho Status Sync] accountId ${accountId}: ${matched} kartu cocok, ${updated} diperbarui`);
+    return updated;
+  } catch (err: any) {
+    console.error(`[Zoho Status Sync] Error untuk accountId ${accountId}: ${err?.message}`);
+    return 0;
+  }
+}
+
 const activePollLocks = new Set<string>();
 const folderListCache = new Map<string, { folders: string[]; expiresAt: number }>();
 const sharedMailboxDiscoveryCache = new Map<string, number>();
@@ -778,22 +877,65 @@ export async function processEmailPoll(data: { tenantId: string; emailConfigId: 
     }
 
     // Poll shared mailboxes (Zoho REST only) — separate from primary mailbox
-    if (isZohoRest && config.zohoAccountId && config.accessToken) {
+    if (isZohoRest && config.zohoAccountId && accessToken) {
       try {
-        const sharedMailboxes = await fetchZohoSharedMailboxes(config.accessToken);
+        const sharedMailboxes = await fetchZohoSharedMailboxes(accessToken);
+        if (sharedMailboxes.length === 0) {
+          console.log(`[IMAP Poller] Tidak ada shared mailbox ditemukan untuk ${config.imapUser}, melewati polling shared mailbox.`);
+        }
         for (const smb of sharedMailboxes) {
+          if (!smb.accountId) continue;
           if (smb.accountId === config.zohoAccountId) continue;
-          console.log(`[IMAP Poller] Polling shared mailbox ${smb.email} (${smb.accountId}) for ${config.imapUser}`);
-          const smbCreated = await emailAdapter.pollInbox(imapConfig, 'INBOX', {
+          console.log(`[IMAP Poller] Polling shared mailbox INBOX: ${smb.email} (accountId: ${smb.accountId}) untuk ${config.imapUser}`);
+
+          // Buat salinan imapConfig dengan zohoAccountId dari shared mailbox tersebut
+          const smbImapConfig: Record<string, string> = { ...imapConfig };
+          if (smb.accountId) smbImapConfig.zohoAccountId = smb.accountId;
+
+          const smbCreated = await emailAdapter.pollInbox(smbImapConfig, 'INBOX', {
             accountIdOverride: smb.accountId,
             email: smb.email,
             isDedicatedSharedMailbox: true,
           } as any);
           totalCreated += smbCreated.length;
         }
-        console.log(`[IMAP Poller] Shared mailbox poll complete for ${config.imapUser}, total now ${totalCreated}`);
+        console.log(`[IMAP Poller] Shared mailbox poll complete untuk ${config.imapUser}, total sekarang ${totalCreated}`);
       } catch (smbErr: any) {
-        console.warn(`[IMAP Poller] Shared mailbox poll error for ${config.imapUser}: ${smbErr?.message}`);
+        console.warn(`[IMAP Poller] Shared mailbox poll error untuk ${config.imapUser}: ${smbErr?.message}`);
+      }
+    }
+
+    // Zoho REST status sync untuk kartu existing (update isRead/unread dari Zoho Mail API)
+    if (isZohoRest && config.zohoAccountId && accessToken) {
+      try {
+        console.log(`[IMAP Poller] Memulai sinkronisasi status baca/belum baca (Zoho REST) untuk ${config.imapUser}...`);
+        const updatedStatus = await syncZohoReadStatus(accessToken, config.zohoAccountId, tenantId, emailConfigId);
+        if (updatedStatus > 0) {
+          console.log(`[IMAP Poller] Status sinkronisasi Zoho REST: ${updatedStatus} kartu diperbarui untuk ${config.imapUser}`);
+        }
+      } catch (statusErr: any) {
+        console.warn(`[IMAP Poller] Status sinkronisasi Zoho REST error untuk ${config.imapUser}: ${statusErr?.message}`);
+      }
+    }
+
+    // Zoho REST status sync untuk shared mailbox existing cards
+    if (isZohoRest && config.zohoAccountId && accessToken) {
+      try {
+        const sharedMailboxes = await fetchZohoSharedMailboxes(accessToken);
+        for (const smb of sharedMailboxes) {
+          if (!smb.accountId) continue;
+          if (smb.accountId === config.zohoAccountId) continue;
+          try {
+            const updated = await syncZohoReadStatus(accessToken, smb.accountId, tenantId, emailConfigId);
+            if (updated > 0) {
+              console.log(`[IMAP Poller] Status sinkronisasi shared mailbox ${smb.email}: ${updated} kartu diperbarui`);
+            }
+          } catch (smbStatusErr: any) {
+            console.warn(`[IMAP Poller] Status sinkronisasi shared mailbox ${smb.email} error: ${smbStatusErr?.message}`);
+          }
+        }
+      } catch (smbListErr: any) {
+        console.warn(`[IMAP Poller] Gagal mengambil daftar shared mailbox untuk status sync: ${smbListErr?.message}`);
       }
     }
 

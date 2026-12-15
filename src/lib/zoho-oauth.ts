@@ -137,6 +137,43 @@ export async function fetchZohoSharedMailboxes(
       dataList = json.data || [];
     }
 
+    // 1. Deteksi shared mailbox langsung dari daftar /api/accounts
+    //    (akun dengan type: "SHARED" atau akun non-primary dengan accountId sendiri)
+    const primaryEmails = new Set<string>();
+    for (const acc of dataList || []) {
+      const primary = acc.primaryEmailAddress || acc.incomingAddress;
+      if (primary) primaryEmails.add(primary.trim().toLowerCase());
+    }
+
+    for (const acc of dataList || []) {
+      try {
+        const accountType = String(acc.type || '').toUpperCase();
+        const accountId = acc.accountId ? String(acc.accountId) : undefined;
+        const primaryEmail = acc.primaryEmailAddress || acc.incomingAddress;
+        const cleanEmail = (primaryEmail || '').trim().toLowerCase();
+
+        // Jika account memiliki type SHARED atau bukan primary email dan memiliki accountId sendiri
+        const isSharedType = accountType === 'SHARED' || accountType === 'SHAREDMAILBOX';
+        const isNonPrimaryWithOwnId = Boolean(accountId && cleanEmail && !primaryEmails.has(cleanEmail));
+
+        if (accountId && cleanEmail && cleanEmail.includes('@') && (isSharedType || isNonPrimaryWithOwnId)) {
+          if (!sharedMailboxes.some((s) => s.email === cleanEmail)) {
+            sharedMailboxes.push({
+              email: cleanEmail,
+              displayName: acc.displayName || acc.accountName || cleanEmail.split('@')[0],
+              accountId,
+              isPrimary: false,
+              isSharedMailbox: true,
+            });
+            console.log(`[Zoho Shared Mailbox] Ditemukan dari /api/accounts: email=${cleanEmail}, accountId=${accountId}, type=${accountType}`);
+          }
+        }
+      } catch (accErr) {
+        console.warn('[Zoho OAuth] Gagal memproses account dari /api/accounts:', accErr);
+      }
+    }
+
+    // 2. Deteksi shared mailbox via organization groups (pendekatan existing)
     const zoids = new Set<string>();
     for (const acc of dataList || []) {
       const zoid = acc?.policyId?.zoid || acc?.zoid;
@@ -165,11 +202,21 @@ export async function fetchZohoSharedMailboxes(
               isPrimary: false,
               isSharedMailbox: true,
             });
+            console.log(`[Zoho Shared Mailbox] Ditemukan dari organization groups: email=${cleanEmail}, accountId=${mailboxId}, group=${g?.groupName || g?.displayName || 'unknown'}`);
           }
         }
       } catch (grpErr) {
         console.warn('[Zoho OAuth] Failed to query organization groups for zoid', zoid, grpErr);
       }
+    }
+
+    if (sharedMailboxes.length > 0) {
+      console.log(`[Zoho Shared Mailbox] Total shared mailbox ditemukan: ${sharedMailboxes.length}`);
+      for (const smb of sharedMailboxes) {
+        console.log(`[Zoho Shared Mailbox]   - ${smb.email} (accountId: ${smb.accountId})`);
+      }
+    } else {
+      console.log('[Zoho Shared Mailbox] Tidak ada shared mailbox ditemukan dari /api/accounts atau organization groups.');
     }
   } catch (err) {
     console.warn('[Zoho OAuth] fetchZohoSharedMailboxes error:', err);

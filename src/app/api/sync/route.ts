@@ -12,6 +12,9 @@ export async function GET(req: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
   const isAuthorizedCron = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
 
+  const { searchParams } = new URL(req.url);
+  const boardId = searchParams.get('boardId') || undefined;
+
   let tenantId: string | undefined;
 
   if (!isAuthorizedCron) {
@@ -20,14 +23,17 @@ export async function GET(req: NextRequest) {
     tenantId = (session.user as any).tenantId;
   }
 
-  const where = tenantId ? { tenantId, isActive: true } : { isActive: true };
+  const where: any = tenantId ? { tenantId, isActive: true } : { isActive: true };
+  if (boardId) where.boardId = boardId;
+
   const configs = await prisma.emailConfig.findMany({
     where,
-    select: { id: true, tenantId: true, imapUser: true, name: true, authType: true, imapPass: true, zohoAccountId: true },
+    select: { id: true, tenantId: true, imapUser: true, name: true, authType: true, imapPass: true, zohoAccountId: true, boardId: true },
   });
 
   if (configs.length === 0) {
-    return NextResponse.json({ message: 'No active email configured', synced: 0 }, { status: 200 });
+    const boardMsg = boardId ? ` untuk board ${boardId}` : '';
+    return NextResponse.json({ message: `No active email configured${boardMsg}`, synced: 0 }, { status: 200 });
   }
 
   // Filter primary mailboxes + dedicated Zoho Shared Mailboxes (skip pure Send-Mail-As aliases sharing primary zohoAccountId)
