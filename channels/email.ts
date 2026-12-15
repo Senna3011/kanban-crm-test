@@ -138,6 +138,7 @@ export interface PollInboxOptions {
   knownMessageIds?: Set<string>;
   knownZohoMessageIds?: Set<string>;
   knownFingerprintMap?: Map<string, Array<{ messageId: string; receivedAtMs: number }>>;
+  accountIdOverride?: string;
 }
 
 export function normalizeMessageFingerprint(fromEmail: string, subject: string): string {
@@ -147,10 +148,10 @@ export function normalizeMessageFingerprint(fromEmail: string, subject: string):
 async function pollZohoRestInbox(
   config: Record<string, string>,
   folder = 'INBOX',
-  options?: PollInboxOptions
+  options?: PollInboxOptions & { accountIdOverride?: string }
 ): Promise<InboundMessage[]> {
   const accessToken = config.accessToken;
-  const accountId = config.zohoAccountId;
+  const accountId = options?.accountIdOverride || config.zohoAccountId;
   if (!accessToken || !accountId) return [];
 
   const { folderId } = await zohoResolveFolderId(accessToken, accountId, folder);

@@ -206,7 +206,7 @@ async function pollFolder(
   folder: string,
   tenantId: string,
   emailConfigId: string,
-  polledAlias?: { email: string; isDedicatedSharedMailbox?: boolean }
+  polledAlias?: { email: string; isDedicatedSharedMailbox?: boolean; pollSharedMailboxes?: boolean; accountIdOverride?: string }
 ) {
   console.log(`[IMAP Poller] Polling folder: ${folder}...`);
 
@@ -772,8 +772,29 @@ export async function processEmailPoll(data: { tenantId: string; emailConfigId: 
       const created = await pollFolder(imapConfig, folder, tenantId, emailConfigId, {
         email: (config.smtpUser || config.imapUser).toLowerCase().trim(),
         isDedicatedSharedMailbox,
+        pollSharedMailboxes: true,
       });
       totalCreated += created;
+    }
+
+    // Poll shared mailboxes (Zoho REST only) — separate from primary mailbox
+    if (isZohoRest && config.zohoAccountId && config.accessToken) {
+      try {
+        const sharedMailboxes = await fetchZohoSharedMailboxes(config.accessToken);
+        for (const smb of sharedMailboxes) {
+          if (smb.accountId === config.zohoAccountId) continue;
+          console.log(`[IMAP Poller] Polling shared mailbox ${smb.email} (${smb.accountId}) for ${config.imapUser}`);
+          const smbCreated = await emailAdapter.pollInbox(imapConfig, 'INBOX', {
+            accountIdOverride: smb.accountId,
+            email: smb.email,
+            isDedicatedSharedMailbox: true,
+          } as any);
+          totalCreated += smbCreated.length;
+        }
+        console.log(`[IMAP Poller] Shared mailbox poll complete for ${config.imapUser}, total now ${totalCreated}`);
+      } catch (smbErr: any) {
+        console.warn(`[IMAP Poller] Shared mailbox poll error for ${config.imapUser}: ${smbErr?.message}`);
+      }
     }
 
     console.log(`[IMAP Poller] Total: ${totalCreated} new cards created for ${config.imapUser}`);
