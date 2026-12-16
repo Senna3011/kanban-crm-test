@@ -190,6 +190,57 @@ export async function deleteManyEmailConfigs(ids: string[]) {
   return { success: true, deleted: result.count };
 }
 
+export async function refreshAllZohoTokens() {
+  const user = await requireAdmin();
+  const tenantId = user.tenantId;
+
+  const configs = await prisma.emailConfig.findMany({
+    where: { tenantId, isActive: true, authType: 'oauth2' },
+    select: { id: true, imapUser: true, name: true, refreshToken: true },
+  });
+
+  if (configs.length === 0) {
+    return { success: true, refreshed: 0, failed: 0, results: [] };
+  }
+
+  const results: Array<{ id: string; email: string; success: boolean; error?: string }> = [];
+  let refreshed = 0;
+  let failed = 0;
+
+  for (const cfg of configs) {
+    try {
+      if (!cfg.refreshToken) {
+        results.push({ id: cfg.id, email: cfg.imapUser, success: false, error: 'No refresh token available' });
+        failed++;
+        continue;
+      }
+      const accessToken = await getValidZohoAccessToken(cfg.id);
+      if (accessToken) {
+        results.push({ id: cfg.id, email: cfg.imapUser, success: true });
+        refreshed++;
+      } else {
+        results.push({ id: cfg.id, email: cfg.imapUser, success: false, error: 'Empty access token' });
+        failed++;
+      }
+    } catch (err: any) {
+      results.push({ id: cfg.id, email: cfg.imapUser, success: false, error: err?.message || 'Unknown error' });
+      failed++;
+    }
+  }
+
+  revalidatePath('/dashboard/settings');
+
+  return {
+    success: failed === 0,
+    refreshed,
+    failed,
+    results,
+    message: failed === 0
+      ? `Semua ${refreshed} token OAuth berhasil di-refresh.`
+      : `${refreshed} berhasil, ${failed} gagal. Akun yang gagal perlu di-connect ulang manual di Settings.`,
+  };
+}
+
 export async function testManyConnections(configIds: string[]) {
   const user = await requireAdmin();
   const tenantId = user.tenantId;

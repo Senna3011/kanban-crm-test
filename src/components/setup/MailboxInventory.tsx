@@ -10,6 +10,7 @@ import AddMailboxModal from '@/components/setup/AddMailboxModal';
 import {
   deleteEmailConfig,
   deleteManyEmailConfigs,
+  refreshAllZohoTokens,
   testManyConnections,
 } from '@/server/actions/email-config';
 import toast from 'react-hot-toast';
@@ -100,8 +101,9 @@ export default function MailboxInventory({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [health, setHealth] = useState<Record<string, Health>>({});
   const [testingAll, setTestingAll] = useState(false);
-  const [testingId, setTestingId] = useState<string | null>(null);
+  const [testingId, setTestingId] = useState<string | null>();
   const [showAddModal, setShowAddModal] = useState(false);
+  const [refreshingAllTokens, setRefreshingAllTokens] = useState(false);
 
   const [confirmDialog, setConfirmDialog] = useState<{
     isOpen: boolean;
@@ -290,6 +292,30 @@ export default function MailboxInventory({
       router.refresh();
     } catch (err: any) {
       toast.error(err?.message || 'Failed to disconnect all mailboxes.');
+    }
+  }
+
+  async function handleRefreshAllTokens() {
+    setRefreshingAllTokens(true);
+    try {
+      const result = await refreshAllZohoTokens();
+      if (result.success) {
+        toast.success(result.message || 'Semua token OAuth berhasil di-refresh.');
+      } else {
+        toast.error(result.message || 'Gagal refresh token OAuth.');
+      }
+      if (result.refreshed > 0 || result.failed > 0) {
+        router.refresh();
+      }
+      for (const r of result.results || []) {
+        if (!r.success) {
+          console.warn(`[Refresh All Tokens] Failed for ${r.email}: ${r.error}`);
+        }
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to refresh all tokens.');
+    } finally {
+      setRefreshingAllTokens(false);
     }
   }
 
@@ -611,6 +637,17 @@ export default function MailboxInventory({
                 className="text-xs font-bold"
               >
                 Disconnect All
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleRefreshAllTokens}
+                loading={refreshingAllTokens}
+                disabled={refreshingAllTokens || configs.length === 0}
+                className="text-xs font-bold text-amber-700 border-amber-300 hover:bg-amber-50"
+              >
+                Refresh All OAuth Tokens
               </Button>
             </div>
           </div>
