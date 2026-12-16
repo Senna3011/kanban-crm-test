@@ -815,7 +815,11 @@ export async function processEmailPoll(data: { tenantId: string; emailConfigId: 
     let totalCreated = 0;
     // Determine candidate folders: For Zoho defaults to agency folders, for standard Gmail/IMAP defaults to INBOX
     const isZohoHost = config.imapHost?.toLowerCase().includes('zoho');
-    let candidateFolders = isZohoHost ? ['INBOX', 'Elite', 'Gold', 'Premiere', 'Diamond', 'Nell'] : ['INBOX'];
+    // For Zoho REST, only poll INBOX of the primary mailbox.
+    // Shared mailboxes are polled separately via fetchZohoSharedMailboxes with their own accountId.
+    // Legacy personal folders (Elite, Gold, Premiere, Nell) always return 0 messages for Zoho REST
+    // because team emails live in Shared Mailboxes, not personal folders.
+    let candidateFolders = ['INBOX'];
     try {
       const tenantRecord = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { companyInfo: true } });
       if (tenantRecord?.companyInfo) {

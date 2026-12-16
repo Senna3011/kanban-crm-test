@@ -6,6 +6,14 @@ const ADVANCE_CHECK_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 const WARMUP_CHECK_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 
 export function startSchedulers() {
+  // Only run automatic cron polling in the worker process.
+  // The Next.js web server (kanban-web) must NOT run background schedulers
+  // to prevent duplicate polling between web and worker processes.
+  // Manual "Sync" button via /api/sync remains functional in both.
+  if (process.env.WORKER_MODE !== 'true') {
+    console.log('[Scheduler] Skipping automatic cron scheduling (WORKER_MODE not set). Manual sync via /api/sync is still available.');
+    return;
+  }
   // Reset daily quotas & auto-increment warmup accounts
   async function checkDailyWarmupAndQuotaReset() {
     try {

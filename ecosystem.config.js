@@ -12,7 +12,7 @@ module.exports = {
       name: 'worker',
       script: 'node_modules/.bin/tsx',
       args: 'worker/index.ts',
-      env: { NODE_ENV: 'production' },
+      env: { NODE_ENV: 'production', WORKER_MODE: 'true' },
       instances: 1,
       exec_mode: 'fork',
     },
