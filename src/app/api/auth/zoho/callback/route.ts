@@ -42,7 +42,6 @@ export async function GET(req: NextRequest) {
 
   try {
     const tokenResult = await exchangeZohoCode(code, normalizeRedirectUri(redirectUri || ''));
-
     let userInfo: { primaryEmail: string; accountId?: string; accounts: Array<{ email: string; displayName?: string; accountId?: string; isPrimary?: boolean }> };
     try {
       userInfo = await fetchZohoUserInfo(tokenResult.accessToken);
@@ -126,7 +125,12 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.redirect(`${settingsUrl}?status=zoho_connected&email=${encodeURIComponent(userInfo.primaryEmail)}&aliases=${userInfo.accounts.length}`);
   } catch (err: any) {
-    console.error('[Zoho OAuth Callback] Error:', err?.message || err);
-    return NextResponse.redirect(`${settingsUrl}?error=${encodeURIComponent(err.message || 'oauth_exchange_failed')}`);
+    const errorMsg = err?.message || 'oauth_exchange_failed';
+    const errorDetail = err?.cause || err?.response?.data || err?.data || err?.body || undefined;
+    console.error('[Zoho OAuth Callback] Exchange failed:', errorMsg);
+    console.error('[Zoho OAuth Callback] Full error detail:', errorDetail);
+    console.error('[Zoho OAuth Callback] Redirect URI used:', normalizeRedirectUri(redirectUri || ''));
+    console.error('[Zoho OAuth Callback] Client ID:', process.env.ZOHO_CLIENT_ID);
+    return NextResponse.redirect(`${settingsUrl}?error=${encodeURIComponent(errorMsg)}&error_detail=${encodeURIComponent(JSON.stringify(errorDetail || {}))}`);
   }
 }

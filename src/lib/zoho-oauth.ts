@@ -98,9 +98,27 @@ export async function exchangeZohoCode(code: string, customRedirectUri?: string)
     body: params.toString(),
   });
 
-  const data = await res.json();
-  if (data.error) {
-    throw new Error(data.error_description || data.error);
+  const responseText = await res.text();
+  let data: any;
+  try {
+    data = JSON.parse(responseText);
+  } catch {
+    data = { error: 'invalid_response', error_description: responseText };
+  }
+
+  if (!res.ok || data.error) {
+    const errorDetail = {
+      status: res.status,
+      error: data.error,
+      error_description: data.error_description,
+      redirect_uri_used: effectiveRedirectUri,
+      client_id_prefix: clientId ? clientId.substring(0, 12) + '...' : undefined,
+    };
+    console.error('[Zoho OAuth] Token exchange failed:', errorDetail);
+    throw new Error(
+      data.error_description || data.error || `HTTP ${res.status}`,
+      { cause: errorDetail }
+    );
   }
 
   return {
