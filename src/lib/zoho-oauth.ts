@@ -185,7 +185,11 @@ export async function fetchZohoSharedMailboxes(
         const grpRes = await fetch(`${baseUrl}/api/organization/${zoid}/groups`, {
           headers: { Authorization: `Zoho-oauthtoken ${accessToken}` },
         });
-        if (!grpRes.ok) continue;
+        if (!grpRes.ok) {
+          const errText = await grpRes.text().catch(() => '');
+          console.warn(`[Zoho Shared Mailbox] /api/organization/${zoid}/groups HTTP ${grpRes.status}: ${errText.slice(0, 200)}`);
+          continue;
+        }
         const grpJson = await grpRes.json();
         const groups = grpJson?.data?.groups || (Array.isArray(grpJson?.data) ? grpJson.data : []);
         for (const g of groups) {
