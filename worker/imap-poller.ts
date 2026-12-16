@@ -773,7 +773,7 @@ export async function processEmailPoll(data: { tenantId: string; emailConfigId: 
       }
     }
 
-    // Periodically discover Zoho Shared Mailboxes (groups with mailboxId) and sync their zohoAccountId
+    // Periodically discover Zoho Shared Mailboxes and sync/upsert their EmailConfig records
     if (accessToken && config.zohoAccountId && !isDedicatedSharedMailbox) {
       const discoveryKey = `${tenantId}:${config.zohoAccountId}`;
       const lastDiscovered = sharedMailboxDiscoveryCache.get(discoveryKey) || 0;
@@ -783,6 +783,8 @@ export async function processEmailPoll(data: { tenantId: string; emailConfigId: 
           const sharedList = await fetchZohoSharedMailboxes(accessToken);
           for (const shared of sharedList) {
             if (!shared.accountId) continue;
+
+            // Update existing EmailConfig with correct zohoAccountId
             await prisma.emailConfig.updateMany({
               where: {
                 tenantId,
@@ -795,8 +797,41 @@ export async function processEmailPoll(data: { tenantId: string; emailConfigId: 
               },
               data: { zohoAccountId: shared.accountId },
             });
+
+            // Create EmailConfig if not exists for this shared mailbox
+            const existingConfig = await prisma.emailConfig.findFirst({
+              where: {
+                tenantId,
+                OR: [
+                  { imapUser: { equals: shared.email, mode: 'insensitive' } },
+                  { smtpUser: { equals: shared.email, mode: 'insensitive' } },
+                ],
+              },
+            });
+
+            if (!existingConfig) {
+              await prisma.emailConfig.create({
+                data: {
+                  tenantId,
+                  name: shared.displayName || shared.email.split('@')[0],
+                  imapUser: shared.email,
+                  smtpUser: shared.email,
+                  authType: 'oauth2',
+                  zohoAccountId: shared.accountId,
+                  boardId: config.boardId,
+                  isActive: true,
+                  imapHost: 'imap.zoho.com',
+                  imapPort: 993,
+                  smtpHost: 'smtp.zoho.com',
+                  smtpPort: 465,
+                },
+              });
+              console.log(`[IMAP Poller] Created EmailConfig for shared mailbox: ${shared.email} (accountId: ${shared.accountId}, boardId: ${config.boardId})`);
+            }
           }
-        } catch {}
+        } catch (discoveryErr: any) {
+          console.warn('[IMAP Poller] Shared mailbox discovery/upsert error:', discoveryErr?.message);
+        }
       }
     }
 
@@ -891,16 +926,48 @@ export async function processEmailPoll(data: { tenantId: string; emailConfigId: 
           if (smb.accountId === config.zohoAccountId) continue;
           console.log(`[IMAP Poller] Polling shared mailbox INBOX: ${smb.email} (accountId: ${smb.accountId}) untuk ${config.imapUser}`);
 
+          // Look up or create EmailConfig for this shared mailbox so cards
+          // are routed to the correct EmailConfig.id and sub-board
+          let smbConfig = await prisma.emailConfig.findFirst({
+            where: {
+              tenantId,
+              OR: [
+                { imapUser: { equals: smb.email, mode: 'insensitive' } },
+                { smtpUser: { equals: smb.email, mode: 'insensitive' } },
+              ],
+            },
+          });
+
+          if (!smbConfig) {
+            smbConfig = await prisma.emailConfig.create({
+              data: {
+                tenantId,
+                name: smb.displayName || smb.email.split('@')[0],
+                imapUser: smb.email,
+                smtpUser: smb.email,
+                authType: 'oauth2',
+                zohoAccountId: smb.accountId,
+                boardId: config.boardId,
+                isActive: true,
+                imapHost: 'imap.zoho.com',
+                imapPort: 993,
+                smtpHost: 'smtp.zoho.com',
+                smtpPort: 465,
+              },
+            });
+            console.log(`[IMAP Poller] Created EmailConfig for shared mailbox: ${smb.email} (accountId: ${smb.accountId}, boardId: ${config.boardId})`);
+          }
+
           // Buat salinan imapConfig dengan zohoAccountId dari shared mailbox tersebut
           const smbImapConfig: Record<string, string> = { ...imapConfig };
           if (smb.accountId) smbImapConfig.zohoAccountId = smb.accountId;
 
-          const smbCreated = await emailAdapter.pollInbox(smbImapConfig, 'INBOX', {
-            accountIdOverride: smb.accountId,
+          // Use pollFolder (not pollInbox) so cards are created with the correct emailConfigId
+          const smbCreated = await pollFolder(smbImapConfig, 'INBOX', tenantId, smbConfig.id, {
             email: smb.email,
             isDedicatedSharedMailbox: true,
-          } as any);
-          totalCreated += smbCreated.length;
+          });
+          totalCreated += smbCreated;
         }
         console.log(`[IMAP Poller] Shared mailbox poll complete untuk ${config.imapUser}, total sekarang ${totalCreated}`);
       } catch (smbErr: any) {
