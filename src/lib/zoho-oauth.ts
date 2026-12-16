@@ -177,7 +177,19 @@ export async function fetchZohoSharedMailboxes(
     const zoids = new Set<string>();
     for (const acc of dataList || []) {
       const zoid = acc?.policyId?.zoid || acc?.zoid;
-      if (zoid) zoids.add(String(zoid));
+      if (zoid && String(zoid) !== '-1' && Number(zoid) > 0) zoids.add(String(zoid));
+    }
+
+    if (zoids.size === 0 && (dataList?.length || 0) > 0) {
+      console.log('[Zoho Shared Mailbox] Tidak ada zoid organisasi valid. Akun dari /api/accounts:', JSON.stringify(
+        (dataList || []).map((a: any) => ({
+          accountId: a.accountId,
+          type: a.type,
+          email: a.primaryEmailAddress || a.incomingAddress,
+          displayName: a.displayName || a.accountName,
+          zoid: a?.policyId?.zoid || a?.zoid,
+        }))
+      ));
     }
 
     for (const zoid of zoids) {
